@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sunrise Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, bedside, photographic; nothing to read at 3am
+   IDEA: a window onto tonight's sky that becomes tomorrow's sunrise
+   PICTURE: full-screen painted sky (stars, drifting clouds, weather, rising sun, hills) behind bubbly clear-glass numerals
+   COLOUR and TYPE: night navy #050a1c → dawn violet/peach → morning blue/gold; Fredoka glass digits, Nunito labels
+   LAYOUT: date above, giant clock centred, one glass settings column below; everything but the sky hides while running */
+:root{color-scheme:dark;--ink:#eef3ff;--mute:#a9b8d6;--acc:#9cc2ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#050a1c;color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+#shade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:5;transition:opacity 1.5s linear}
+main{position:relative;z-index:2;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));gap:12px;text-align:center}
+#date{font-size:clamp(16px,1.9vw,21px);font-weight:700;color:rgba(255,255,255,.88);text-shadow:0 1px 10px rgba(0,10,40,.5)}
+#clock{position:relative;font-family:ui-rounded,"SF Pro Rounded",Fredoka,"Arial Rounded MT Bold",system-ui,sans-serif;font-weight:500;font-size:clamp(130px,30vw,380px);line-height:.95;letter-spacing:.01em;font-variant-numeric:tabular-nums;white-space:nowrap;color:rgba(255,255,255,.09);-webkit-text-stroke:1.5px rgba(255,255,255,.5);text-shadow:0 0 1px rgba(255,255,255,.3),0 12px 60px rgba(150,180,240,.22)}
+#clock::after{content:attr(data-t);position:absolute;inset:0;color:transparent;-webkit-text-stroke:0;text-shadow:none;background:linear-gradient(162deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.22) 26%,rgba(255,255,255,0) 50%,rgba(255,255,255,.06) 75%,rgba(255,255,255,.4) 100%);-webkit-background-clip:text;background-clip:text}
+.on-light #clock{-webkit-text-stroke-color:rgba(255,255,255,.85);text-shadow:0 0 2px rgba(255,255,255,.5),0 8px 30px rgba(40,50,100,.28)}
+#wxline{font-size:14px;font-weight:600;color:rgba(255,255,255,.7);text-shadow:0 1px 8px rgba(0,10,40,.6);min-height:1.4em;margin-top:-6px}
+#hello{display:none;font-size:clamp(22px,4vw,34px);font-weight:700;color:#fff;text-shadow:0 2px 14px rgba(40,40,90,.4)}
+#status{font-size:15px;font-weight:600;color:rgba(255,255,255,.8);text-shadow:0 1px 8px rgba(0,10,40,.6);min-height:1.5em}
+.card{width:min(460px,100%);background:rgba(10,18,45,.42);border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:24px;padding:22px;text-align:left;display:grid;gap:15px;margin-top:8px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px;align-items:center}
+label,.lbl{font-size:15px;font-weight:600;color:var(--mute)}
+input,select{font:inherit;font-size:17px;color:var(--ink);background:rgba(3,8,26,.55);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;min-height:46px;width:100%}
+input[type=range]{padding:0;accent-color:var(--acc);background:none;border:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:999px;font-size:15px;font-weight:700;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid rgba(255,255,255,.16)}
+.chip[aria-pressed=true]{background:#e6eeff;color:#0a1433;border-color:#e6eeff}
+.btns{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+button{font:inherit;font-size:16px;font-weight:700;min-height:52px;border-radius:14px;border:0;cursor:pointer;padding:0 16px}
+.go{background:#e6eeff;color:#0a1433}
+.ghost{background:rgba(255,255,255,.1);color:var(--ink);border:1px solid rgba(255,255,255,.18)}
+.tip{font-size:13px;color:var(--mute);line-height:1.45;margin:0}
+#peek{display:none;flex-direction:column;align-items:center;gap:12px;background:rgba(10,18,45,.45);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:14px}
+#peek .btnrow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#peek .btnrow button{min-width:140px}
+body.run #setup{display:none}
+body.run.peek #peek,body.run.awake #peek{display:flex}
+body.awake #hello{display:block}
+body.run{cursor:none}body.run.peek,body.run.awake{cursor:auto}
+#snz{display:none}body.awake #snz{display:inline-block}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.btns{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="shade"></div>
+<main>
+  <div id="date"></div>
+  <div id="clock" data-t="--:--">--:--</div>
+  <div id="hello">Good morning</div>
+  <div id="status"></div>
+  <div id="wxline"></div>
+
+  <section id="setup" class="card" aria-label="Alarm settings">
+    <div><div class="lbl" style="margin-bottom:8px">Tonight's weather</div><div class="chips wx"></div></div>
+    <div class="row"><label for="prev">Preview the sky</label><input id="prev" type="range" min="0" max="100" value="0"></div>
+    <div class="row"><label for="wake">Wake up at</label><input id="wake" type="time" value="06:30"></div>
+    <div class="row"><label for="dur">Sunrise length</label>
+      <select id="dur"><option value="10">10 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option></select></div>
+    <div class="row"><label for="sound">Sound</label>
+      <select id="sound"><option value="ocean">Ocean waves</option><option value="rain">Soft rain</option><option value="chimes">Wind chimes</option><option value="spotify">Spotify (via Shortcut)</option><option value="none">Light only</option></select></div>
+    <div class="row"><label for="vol">Max volume</label><input id="vol" type="range" min="10" max="100" step="5"></div>
+    <div class="row"><label for="dim">Night brightness</label><input id="dim" type="range" min="4" max="60" step="2"></div>
+    <div class="btns">
+      <button class="go" id="start">Start for tonight</button>
+      <button class="ghost" id="test">1-min test</button>
+    </div>
+    <p class="tip">Auto checks Lansing's live weather every 15 minutes and matches the sky to it. Tap a weather to set it yourself instead. Drag Preview to see the sunrise. Set iPad brightness to about half and keep it plugged in. Keep a normal Clock alarm as a backup.</p>
+  </section>
+
+  <div id="peek">
+    <div class="chips wx"></div>
+    <div class="btnrow">
+      <button class="ghost" id="snz">Snooze 9 min</button>
+      <button class="go" id="stop">Stop</button>
+    </div>
+  </div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={wake:'06:30',dur:'20',sound:'ocean',vol:60,dim:16,wx:'clear',auto:true};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sunrise-clock')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sunrise-clock',JSON.stringify(S))}catch(e){}};
+for(const k of ['wake','dur','sound','vol','dim']){const el=$(k);el.value=S[k];el.addEventListener('input',()=>{S[k]=el.value;save();tick()})}
+
+/* ---------- weather picker ---------- */
+const WXN=[['auto','Auto'],['clear','Clear'],['cloudy','Cloudy'],['rainy','Rainy'],['foggy','Foggy'],['snowy','Snowy']];
+for(const box of document.querySelectorAll('.wx')){
+  box.innerHTML=WXN.map(([v,n])=>`<button class="chip" data-wx="${v}" aria-pressed="false">${n}</button>`).join('');
+}
+function paintChips(){for(const b of document.querySelectorAll('.chip'))b.setAttribute('aria-pressed',String(S.auto?b.dataset.wx==='auto':b.dataset.wx===S.wx));for(const b of document.querySelectorAll('.chip[data-wx=auto]'))b.textContent=live?'Auto · '+NAME[live.wx]:'Auto'}
+document.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;e.stopPropagation();if(b.dataset.wx==='auto')S.auto=true;else{S.auto=false;S.wx=b.dataset.wx}save();paintChips();renderWx();if(running)peek()});
+/* ---------- live weather for Lansing, IL (Open-Meteo, free, no key) ---------- */
+const NAME={clear:'Clear',cloudy:'Cloudy',rainy:'Rainy',foggy:'Foggy',snowy:'Snowy'};
+const WURL='https://api.open-meteo.com/v1/forecast?latitude=41.5648&longitude=-87.5389&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=America%2FChicago&forecast_days=1';
+const mapCode=c=>c<=1?'clear':c<=3?'cloudy':c===45||c===48?'foggy':(c>=71&&c<=77)||c===85||c===86?'snowy':'rainy';
+const label=c=>c===0?'Clear':c===1?'Mostly clear':c===2?'Partly cloudy':c===3?'Overcast':c===45||c===48?'Fog':c<=57?'Drizzle':c<=67?'Rain':c<=77?'Snow':c<=82?'Showers':c<=86?'Snow showers':'Thunderstorms';
+let live=null;
+try{const c=JSON.parse(localStorage.getItem('sunrise-wx')||'null');if(c&&Date.now()-c.at<3*3600e3)live=c}catch(e){}
+const curWx=()=>S.auto&&live?live.wx:S.wx;
+function renderWx(){$('wxline').textContent=live?`Lansing ${live.temp}° · ${live.label} · H ${live.hi}° L ${live.lo}°`:'';paintChips()}
+async function fetchWx(){
+  try{const r=await fetch(WURL);if(!r.ok)throw new Error(r.status);const j=await r.json(),c=Number(j.current.weather_code);
+    live={wx:mapCode(c),label:label(c),temp:Math.round(Number(j.current.temperature_2m)),hi:Math.round(Number(j.daily.temperature_2m_max[0])),lo:Math.round(Number(j.daily.temperature_2m_min[0])),at:Date.now()};
+    try{localStorage.setItem('sunrise-wx',JSON.stringify(live))}catch(e){}}catch(e){}
+  renderWx()}
+renderWx();fetchWx();setInterval(fetchWx,15*60000);
+
+/* ---------- colour helpers ---------- */
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const ease=t=>t<.5?2*t*t:1-(-2*t+2)**2/2;
+const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
+const css=(c,a=1)=>`rgba(${c.map(v=>Math.round(clamp(v,0,255))).join(',')},${a})`;
+function stops(list,p){for(let i=1;i<list.length;i++){if(p<=list[i][0]){const t=(p-list[i-1][0])/(list[i][0]-list[i-1][0]);return mix(list[i-1][1],list[i][1],t)}}return list[list.length-1][1]}
+/* sky: zenith, middle, horizon — night over a suburb, astronomical twilight, civil dawn, sunrise, morning */
+const ZEN=[[0,[2,5,15]],[.28,[6,11,32]],[.52,[26,46,100]],[.76,[52,100,180]],[1,[62,122,206]]];
+const MID=[[0,[6,12,30]],[.28,[18,26,62]],[.52,[84,100,160]],[.76,[140,172,216]],[1,[146,190,236]]];
+const HOR=[[0,[24,24,40]],[.28,[64,54,84]],[.52,[236,144,98]],[.76,[255,196,146]],[1,[232,226,214]]];
+const CSH=[[0,[14,16,28]],[.3,[34,32,54]],[.52,[112,86,106]],[.76,[168,160,176]],[1,[178,188,208]]];  /* cloud shadow */
+const CLT=[[0,[52,44,48]],[.3,[96,70,86]],[.52,[255,160,120]],[.76,[255,222,196]],[1,[252,250,246]]];   /* cloud lit edge */
+const WX={
+  clear:{grey:0,dark:1,stars:1,cov:.6,ca:.6,sun:1},
+  cloudy:{grey:.55,dark:.82,stars:.25,cov:.38,ca:.95,sun:.35},
+  rainy:{grey:.7,dark:.6,stars:0,cov:.26,ca:1,sun:.18,rain:1,cdark:.62},
+  foggy:{grey:.6,dark:.9,stars:.08,cov:.5,ca:.6,sun:.4,fog:1},
+  snowy:{grey:.6,dark:.94,stars:.1,cov:.33,ca:.9,sun:.3,snow:1,cdark:1.05}
+};
+function wxc(c,w,k=1){const L=.3*c[0]+.59*c[1]+.11*c[2];return mix(c,[L*.97,L,L*1.05],w.grey).map(v=>v*w.dark*k)}
+
+/* ---------- periodic value noise (tiles left-right) ---------- */
+function noise2(w,h,cell,oct,seed){
+  let s=seed;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+  const out=new Float32Array(w*h);let amp=1,tot=0;
+  for(let o=0;o<oct;o++){const c=cell/2**o,gw=Math.max(1,Math.round(w/c)),gh=Math.ceil(h/c)+2,g=new Float32Array(gw*gh);for(let i=0;i<g.length;i++)g[i]=rnd();
+    for(let y=0;y<h;y++){const fy=y/c,y0=Math.floor(fy),ty=fy-y0,sy=ty*ty*(3-2*ty);
+      for(let x=0;x<w;x++){const fx=x/w*gw,x0=Math.floor(fx),tx=fx-x0,sx=tx*tx*(3-2*tx),x1=(x0+1)%gw;
+        const a=g[y0*gw+x0],b=g[y0*gw+x1],c2=g[(y0+1)*gw+x0],d=g[(y0+1)*gw+x1];
+        out[y*w+x]+=amp*((a+(b-a)*sx)+((c2+(d-c2)*sx)-(a+(b-a)*sx))*sy)}}
+    tot+=amp;amp*=.5}
+  for(let i=0;i<out.length;i++)out[i]/=tot;return out}
+const TW=640;
+const layers=[{h:200,cell:110,seed:7,y:.02,hh:.46,v:3.2,x:0},{h:230,cell:150,seed:91,y:.12,hh:.56,v:7.5,x:0}].map(L=>({...L,n:noise2(TW,L.h,L.cell,6,L.seed),cv:document.createElement('canvas')}));
+const fogL={h:160,n:noise2(TW,160,200,5,333),cv:document.createElement('canvas'),x:0,v:10};
+const milky=(()=>{const w=512,h=128,n=noise2(w,h,40,5,55),c=document.createElement('canvas');c.width=w;c.height=h;const id=c.getContext('2d').createImageData(w,h);
+  for(let y=0;y<h;y++){const band=Math.exp(-(((y-h/2)/(h*.22))**2));for(let x=0;x<w;x++){const i=y*w+x,a=band*sstep(.35,.85,n[i])*255;id.data.set([200,208,235,a*.5],i*4)}}
+  c.getContext('2d').putImageData(id,0,0);return c})();
+const grain=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),id=x.createImageData(128,128);for(let i=0;i<id.data.length;i+=4){const v=Math.random()*255;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255}x.putImageData(id,0,0);return c})();
+const flake=(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),g=x.createRadialGradient(16,16,0,16,16,16);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.35,'rgba(255,255,255,.55)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,32,32);return c})();
+
+function tint(L,cov,shade,lit,alpha,isFog){
+  const c=L.cv;c.width=TW;c.height=L.h;const x=c.getContext('2d'),id=x.createImageData(TW,L.h),d=id.data,n=L.n;
+  for(let y=0;y<L.h;y++){const fall=Math.sin(Math.PI*y/L.h)**(isFog?.5:.8);
+    for(let i=y*TW,e=i+TW;i<e;i++){const v=n[i],dens=sstep(cov,cov+(isFog?.45:.28),v)*fall;if(dens<.004){d[i*4+3]=0;continue}
+      const below=y+5<L.h?n[i+5*TW]:v,l=isFog?.5:clamp(.45+(v-below)*9);
+      const k=i*4;d[k]=shade[0]+(lit[0]-shade[0])*l;d[k+1]=shade[1]+(lit[1]-shade[1])*l;d[k+2]=shade[2]+(lit[2]-shade[2])*l;d[k+3]=255*dens*alpha}}
+  x.putImageData(id,0,0)}
+let tintKey='';
+function retint(p,w){const key=curWx()+'|'+p.toFixed(3);if(key===tintKey)return;tintKey=key;
+  const sh=wxc(stops(CSH,p),w,w.cdark||1),lt=wxc(stops(CLT,p),w,w.cdark||1);
+  layers.forEach((L,i)=>tint(L,w.cov+(i?.04:0),sh,lt,w.ca*(i?1:.8)));
+  if(w.fog){const fc=wxc(mix([52,58,78],[226,224,220],ease(clamp(p*1.15))),{grey:.4,dark:1});tint(fogL,.3,fc,fc,.85,true)}}
+
+/* ---------- scene ---------- */
+const cv=$('sky'),cx=cv.getContext('2d');
+let W=0,H=0,HZ=0,stars=[],drops=[],flakes=[],tree=null,lights=[],shoot=null,nextShoot=0,grainPat=null;
+const R=Math.random;
+function seed(){
+  HZ=H*.9;
+  stars=Array.from({length:420},()=>{const m=R()**3.2;return{x:R()*W,y:R()*HZ*.95,r:.35+m*1.5,b:.18+m*.82,s:1+R()*3,ph:R()*6.3,c:[[255,236,214],[226,234,255],[255,255,255],[205,220,255]][Math.floor(R()*4)]}});
+  drops=Array.from({length:420},()=>({x:R()*W,y:R()*H,l:10+R()*22,v:900+R()*700,a:.06+R()**2*.3}));
+  flakes=Array.from({length:240},()=>{const z=R();return{x:R()*W,y:R()*H,r:1+z*z*7,v:18+z*70,ph:R()*6.3,a:.45+z*.4}});
+  /* tree line silhouette */
+  const n1=Array.from({length:400},R),nz=x=>{const i=Math.floor(x),f=x-i,s=f*f*(3-2*f);return n1[i%400]+(n1[(i+1)%400]-n1[i%400])*s};
+  tree=new Path2D();tree.moveTo(0,H);
+  for(let x=0;x<=W+3;x+=3){const crown=Math.sqrt(Math.abs(Math.sin(x/(7+nz(x/50)*5)+nz(x/90)*9)))*4,y=HZ-(8+nz(x/170)*12+nz(x/45)*7+crown+(nz(x/260)>.8?9*nz(x/26):0));tree.lineTo(x,y)}
+  tree.lineTo(W,H);tree.closePath();
+  lights=Array.from({length:9},()=>({x:R()*W,y:HZ-2-R()*6,a:.3+R()*.5}));
+  grainPat=cx.createPattern(grain,'repeat');
+}
+function resize(){const d=Math.min(2,window.devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);seed()}
+addEventListener('resize',resize);resize();
+
+function drawLayer(L,y,h,dt){const dw=W*1.9;L.x=(L.x+L.v*dt)%dw;for(const ox of [L.x-dw,L.x])cx.drawImage(L.cv,ox,y,dw,h)}
+
+let P=0,last=0,lastTint=0;
+function draw(now){
+  requestAnimationFrame(draw);
+  if(now-last<33)return;const dt=Math.min(.1,(now-last)/1000);last=now;const t=now/1000;
+  const w=WX[curWx()]||WX.clear,p=P;
+  if(now-lastTint>800){lastTint=now;retint(p,w)}
+  /* sky */
+  const g=cx.createLinearGradient(0,0,0,HZ);g.addColorStop(0,css(wxc(stops(ZEN,p),w)));g.addColorStop(.6,css(wxc(stops(MID,p),w)));g.addColorStop(1,css(wxc(stops(HOR,p),w)));
+  cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  /* suburban light glow on the horizon at night */
+  const lp=(1-clamp(p*2.2))*(.5+.5*w.grey);
+  if(lp>0){const lg=cx.createLinearGradient(0,HZ*.62,0,HZ);lg.addColorStop(0,'rgba(120,70,40,0)');lg.addColorStop(1,`rgba(120,70,40,${.28*lp})`);cx.fillStyle=lg;cx.fillRect(0,0,W,HZ)}
+  /* sun position */
+  const sp=ease(clamp((p-.06)/.8)),sr=Math.min(W,H)*.032,sy=HZ+sr*2-(HZ+sr*2-H*.47)*sp,sx=W*.5;
+  const alt=clamp((HZ-sy)/(HZ-H*.47));
+  /* dawn glow centred under the sun */
+  const dg=clamp(p*1.8)*(1-.5*clamp((p-.8)/.2))*(.4+.6*w.sun);
+  if(dg>0){const rg=cx.createRadialGradient(sx,HZ,0,sx,HZ,Math.max(W,H)*.75);rg.addColorStop(0,css(mix([255,150,80],[255,230,190],alt),.5*dg));rg.addColorStop(.4,css([255,170,120],.16*dg));rg.addColorStop(1,'rgba(255,170,120,0)');cx.fillStyle=rg;cx.fillRect(0,0,W,H)}
+  /* stars + milky way */
+  const sv=(1-clamp(p*2.6))*w.stars;
+  if(sv>.01){
+    if(curWx()==='clear'){cx.save();cx.globalAlpha=.55*sv;cx.translate(W*.5,H*.35);cx.rotate(-.42);cx.drawImage(milky,-W*.95,-H*.22,W*1.9,H*.44);cx.restore()}
+    for(const s of stars){const tw=s.b>.6?.82+.18*Math.sin(t*s.s+s.ph):1,a=s.b*tw*sv*(1-.6*clamp((s.y-HZ*.6)/(HZ*.4)));cx.fillStyle=css(s.c,a);
+      if(s.r<.9)cx.fillRect(s.x,s.y,s.r*1.4,s.r*1.4);else{cx.beginPath();cx.arc(s.x,s.y,s.r,0,6.283);cx.fill()}}
+    if(!shoot&&t>nextShoot&&sv>.4){const dir=R()<.5?-1:1;shoot={x:W*(.1+R()*.8),y:H*(.03+R()*.3),vx:dir*(900+R()*500),vy:380+R()*260,life:0,max:.35+R()*.35}}
+    if(shoot){shoot.life+=dt;shoot.x+=shoot.vx*dt;shoot.y+=shoot.vy*dt;const k=shoot.life/shoot.max,a=Math.sin(Math.PI*clamp(k))*sv*.9;
+      const tx=shoot.x-shoot.vx*.09,ty=shoot.y-shoot.vy*.09,lg=cx.createLinearGradient(shoot.x,shoot.y,tx,ty);lg.addColorStop(0,`rgba(255,255,255,${a})`);lg.addColorStop(.3,`rgba(210,225,255,${a*.4})`);lg.addColorStop(1,'rgba(200,220,255,0)');
+      cx.strokeStyle=lg;cx.lineWidth=1.1;cx.lineCap='round';cx.beginPath();cx.moveTo(shoot.x,shoot.y);cx.lineTo(tx,ty);cx.stroke();
+      if(k>=1){shoot=null;nextShoot=t+12+R()*28}}}
+  /* sun: small hot disc with bloom, redder and flatter near the horizon */
+  if(p>.05){const a=(.35+.65*sp)*w.sun,col=mix([255,150,70],[255,248,232],alt);
+    const bloom=cx.createRadialGradient(sx,sy,0,sx,sy,sr*14);bloom.addColorStop(0,css(col,.55*a));bloom.addColorStop(.08,css(col,.32*a));bloom.addColorStop(.3,css([255,200,150],.1*a));bloom.addColorStop(1,'rgba(255,200,150,0)');
+    cx.fillStyle=bloom;cx.fillRect(0,0,W,H);
+    cx.save();cx.translate(sx,sy);cx.scale(1,.86+.14*alt);const core=cx.createRadialGradient(0,0,0,0,0,sr*1.08);core.addColorStop(0,css([255,255,250],Math.min(1,a*1.4)));core.addColorStop(.85,css(col,Math.min(1,a*1.3)));core.addColorStop(1,css(col,0));
+    cx.fillStyle=core;cx.beginPath();cx.arc(0,0,sr*1.08,0,6.283);cx.fill();cx.restore()}
+  /* film grain to kill gradient banding */
+  cx.save();cx.globalAlpha=.035;cx.globalCompositeOperation='overlay';cx.fillStyle=grainPat;cx.fillRect(0,0,W,H);cx.restore();
+  /* clouds: far layer then near layer */
+  drawLayer(layers[0],H*layers[0].y,H*layers[0].hh,dt);
+  drawLayer(layers[1],H*layers[1].y,H*layers[1].hh,dt);
+  /* tree line + a few porch lights */
+  const tc=wxc(mix([2,3,8],[24,30,44],ease(clamp((p-.3)/.7))),w);
+  cx.fillStyle=css(w.fog?mix(tc,wxc(stops(HOR,p),w),.45):tc);cx.fill(tree);
+  const ll=(1-clamp(p*1.6))*(w.fog?.35:1);
+  if(ll>.02)for(const l of lights){cx.fillStyle=`rgba(255,196,120,${l.a*ll})`;cx.fillRect(l.x,l.y,1.6,1.6);const hg=cx.createRadialGradient(l.x,l.y,0,l.x,l.y,7);hg.addColorStop(0,`rgba(255,180,100,${.25*l.a*ll})`);hg.addColorStop(1,'rgba(255,180,100,0)');cx.fillStyle=hg;cx.fillRect(l.x-7,l.y-7,14,14)}
+  /* fog */
+  if(w.fog){fogL.x=(fogL.x+fogL.v*dt)%(W*1.9);for(const ox of [fogL.x-W*1.9,fogL.x])cx.drawImage(fogL.cv,ox,H*.48,W*1.9,H*.56);
+    const fc=wxc(mix([52,58,78],[226,224,220],ease(clamp(p*1.15))),{grey:.4,dark:1}),hz=cx.createLinearGradient(0,H*.2,0,H);hz.addColorStop(0,css(fc,0));hz.addColorStop(1,css(fc,.55));cx.fillStyle=hz;cx.fillRect(0,0,W,H)}
+  /* rain: thin streaks in three depths */
+  if(w.rain){const col=mix([150,165,195],[205,215,235],p);cx.lineWidth=.8;
+    for(const [lo,hi] of [[0,.12],[.12,.22],[.22,1]]){cx.strokeStyle=css(col,(lo+Math.min(hi,.36))/2+.04);cx.beginPath();
+      for(const d of drops){if(d.a<lo||d.a>=hi)continue;d.y+=d.v*dt;d.x+=d.v*.1*dt;if(d.y>H){d.y=-d.l;d.x=R()*W}if(d.x>W)d.x-=W;cx.moveTo(d.x,d.y);cx.lineTo(d.x-d.l*.1,d.y-d.l)}cx.stroke()}
+    const mist=cx.createLinearGradient(0,H*.6,0,H);mist.addColorStop(0,'rgba(150,160,180,0)');mist.addColorStop(1,css(mix([40,45,60],[160,168,182],p),.25));cx.fillStyle=mist;cx.fillRect(0,0,W,H)}
+  /* snow: soft flakes, nearer ones bigger and blurrier */
+  if(w.snow){for(const f of flakes){f.y+=f.v*dt;f.x+=Math.sin(t*.6+f.ph)*(6+f.r*2)*dt;if(f.y>H+10){f.y=-10;f.x=R()*W}cx.globalAlpha=f.a*(.7+.3*p);cx.drawImage(flake,f.x-f.r,f.y-f.r,f.r*2,f.r*2)}cx.globalAlpha=1}
+}
+requestAnimationFrame(draw);
+
+/* ---------- audio ---------- */
+let ctx=null,master=null,src=null,nextChime=0;
+function noiseBuffer(){const n=ctx.sampleRate*4,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+  for(let i=0;i<n;i++){const x=Math.random()*2-1;b0=.99886*b0+x*.0555179;b1=.99332*b1+x*.0750759;b2=.969*b2+x*.153852;b3=.8665*b3+x*.3104856;b4=.55*b4+x*.5329522;b5=-.7616*b5-x*.016898;d[i]=(b0+b1+b2+b3+b4+b5+b6+x*.5362)*.11;b6=x*.115926}return b}
+function buildAudio(){
+  if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=new AC();master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination)}
+  if(src){try{src.stop()}catch(e){}src=null}
+  if(S.sound==='ocean'||S.sound==='rain'){
+    src=ctx.createBufferSource();src.buffer=noiseBuffer();src.loop=true;
+    if(S.sound==='ocean'){const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=520;const wave=ctx.createGain();wave.gain.value=.55;
+      const lfo=ctx.createOscillator();lfo.frequency.value=.075;const depth=ctx.createGain();depth.gain.value=.45;lfo.connect(depth).connect(wave.gain);lfo.start();
+      src.connect(lp).connect(wave).connect(master)}
+    else{const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=900;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=7000;const g=ctx.createGain();g.gain.value=.6;src.connect(hp).connect(lp).connect(g).connect(master)}
+    src.start()}
+  ctx.resume().catch(()=>{})
+}
+const NOTES=[523.25,587.33,659.25,783.99,880,1046.5];
+function chime(){if(!ctx)return;const f=NOTES[Math.floor(Math.random()*NOTES.length)],t=ctx.currentTime;
+  for(const [m,amp] of [[1,.32],[2.01,.08]]){const o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=f*m;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+3.5);o.connect(g).connect(master);o.start(t);o.stop(t+3.6)}}
+
+/* ---------- alarm logic ---------- */
+let running=false,wakeAt=0,startAt=0,snoozeUntil=0,lock=null,peekTimer=null,lockOk=true;
+function nextWake(){const [h,m]=S.wake.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<=new Date())d.setDate(d.getDate()+1);return d.getTime()}
+const fmt=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+async function keepAwake(){try{lock=await navigator.wakeLock.request('screen');lockOk=true}catch(e){lockOk=false}}
+function begin(test){
+  buildAudio();const now=Date.now();
+  if(test){startAt=now;wakeAt=now+60000}else{wakeAt=nextWake();startAt=wakeAt-Number(S.dur)*60000}
+  snoozeUntil=0;running=true;document.body.classList.add('run');keepAwake();
+  const el=document.documentElement,fs=el.requestFullscreen||el.webkitRequestFullscreen;if(fs)try{const r=fs.call(el);if(r&&r.catch)r.catch(()=>{})}catch(e){}
+  peek();tick();
+}
+function end(){
+  running=false;document.body.classList.remove('run','awake','peek');
+  if(master)master.gain.setTargetAtTime(0,ctx.currentTime,.3);
+  if(lock){lock.release().catch(()=>{});lock=null}
+  if(document.fullscreenElement||document.webkitFullscreenElement){const ex=document.exitFullscreen||document.webkitExitFullscreen;try{ex.call(document)}catch(e){}}
+  tick();
+}
+function peek(){document.body.classList.add('peek');clearTimeout(peekTimer);peekTimer=setTimeout(()=>{document.body.classList.remove('peek');tick()},7000);tick()}
+
+function tick(){
+  const now=Date.now(),d=new Date(now);
+  const hm=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).split(' ')[0];
+  $('clock').textContent=hm;$('clock').dataset.t=hm;
+  $('date').textContent=d.toLocaleDateString('en-US',{weekday:'short'})+' '+d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  const body=document.body;
+  if(!running){P=Number($('prev').value)/100;$('shade').style.opacity=0;body.classList.toggle('on-light',P>.72);
+    const w=nextWake();$('status').textContent=`Sunrise starts ${fmt(w-Number(S.dur)*60000)} · wake ${fmt(w)}`;return}
+  let p=clamp((now-startAt)/(wakeAt-startAt));
+  const awake=now>=wakeAt,snoozing=snoozeUntil>now;
+  body.classList.toggle('awake',awake&&!snoozing);
+  if(snoozing)p=Math.min(p,.7);
+  P=p;body.classList.toggle('on-light',p>.72);
+  const dimmed=(1-Number(S.dim)/70)*(1-clamp(p*2.5));
+  $('shade').style.opacity=Math.max(0,body.classList.contains('peek')?dimmed*.35:dimmed);
+  $('status').textContent=snoozing?`Snoozing until ${fmt(snoozeUntil)}`:awake?'':now<startAt?`Sunrise at ${fmt(startAt)} · wake ${fmt(wakeAt)}${lockOk?'':' · set Auto-Lock to Never'}`:`Sunrise rising · wake ${fmt(wakeAt)}`;
+  if(master){
+    const quiet=S.sound==='none'||S.sound==='spotify';let v=0;const max=Number(S.vol)/100*.8;
+    if(!quiet&&!snoozing)v=awake?max:p<.45?0:max*((p-.45)/.55)**2;
+    master.gain.setTargetAtTime(v,ctx.currentTime,.8);
+    if(!quiet&&!snoozing&&((S.sound==='chimes'&&p>.45)||awake)&&now>=nextChime){chime();nextChime=now+(awake?2500:5000)+Math.random()*4000}
+  }
+}
+
+$('prev').addEventListener('input',tick);
+$('start').addEventListener('click',()=>begin(false));
+$('test').addEventListener('click',()=>begin(true));
+$('stop').addEventListener('click',e=>{e.stopPropagation();end()});
+$('snz').addEventListener('click',e=>{e.stopPropagation();snoozeUntil=Date.now()+9*60000;wakeAt=snoozeUntil;startAt=Math.min(startAt,wakeAt-60000);document.body.classList.remove('awake');peek()});
+document.addEventListener('pointerdown',()=>{if(running){peek();if(ctx)ctx.resume().catch(()=>{})}});
+document.addEventListener('visibilitychange',()=>{if(running&&document.visibilityState==='visible'){keepAwake();if(ctx)ctx.resume().catch(()=>{})}});
+setInterval(tick,1000);tick();
+}
+</script>
+</body>
+</html>
